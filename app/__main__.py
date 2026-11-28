@@ -85,11 +85,18 @@ def scan(settings, ebay, telegram, seen, gamepricefeed):
             except Exception:
                 LOG.exception('GamePriceFeed lookup failed for %s; trying existing eBay comparables', title)
 
+            if quote and currency != 'USD':
+                LOG.info('Skipping GamePriceFeed comparison for non-USD listing %s', item_id)
+                quote = None
+
             if quote:
+                LOG.info('GamePriceFeed matched %s: $%.2f from %d sales (%s confidence)',
+                         title, quote['value'], quote['count'], quote['confidence'])
                 value = quote['value']
                 count = quote['count']
                 value_source = quote['source']
             else:
+                LOG.info('No qualifying GamePriceFeed quote for %s; using existing valuation if available', title)
                 # Keep existing valuation for hardware and listings GamePriceFeed
                 # cannot safely identify. The alert labels this as active asking prices.
                 value, count = estimate_value(item, results, minimum)
