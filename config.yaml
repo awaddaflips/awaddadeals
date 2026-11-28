@@ -1,6 +1,7 @@
 deal_threshold: 0.60
 poll_interval_seconds: 90
 minimum_comparables: 3
+gamepricefeed_min_sales: 5
 shipping_postal_code: "38343"
 estimated_sales_tax_rate: 0.0975
 search_terms:
