@@ -56,6 +56,7 @@ class GamePriceFeedClient:
         (r"\bnintendo\s+ds\b|\bnds\b", "nds"),
         (r"\bplaystation\s+portable\b|\bpsp\b", "psp"),
         (r"\bplaystation\s+vita\b|\bps\s*vita\b|\bpsvita\b", "vita"),
+        (r"\bplaystation\s*[45]\b|\bps[45]\b", "unsupported"),
         (r"\bplaystation\s*3\b|\bps3\b", "ps3"),
         (r"\bplaystation\s*2\b|\bps2\b", "ps2"),
         (r"\bplaystation\s*1\b|\bps1\b|\bpsx\b|\bplaystation\b", "ps1"),
