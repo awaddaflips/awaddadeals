@@ -91,6 +91,13 @@ def _game_tokens(title):
 def _same_game(target_tokens, candidate_tokens):
     if not target_tokens or not candidate_tokens:
         return False
+
+    # Sequel/volume numbers must match exactly: "Game 2" is not "Game".
+    target_numbers = {word for word in target_tokens if word.isdigit()}
+    candidate_numbers = {word for word in candidate_tokens if word.isdigit()}
+    if target_numbers != candidate_numbers:
+        return False
+
     overlap = len(target_tokens & candidate_tokens)
     # Require almost all of the shorter title to match, while allowing
     # harmless extra wording in one seller's title.
