@@ -1,0 +1,38 @@
+deal_threshold: 0.60
+poll_interval_seconds: 90
+minimum_comparables: 3
+search_terms:
+  - video game
+  - Nintendo game
+  - PlayStation game
+  - Xbox game
+  - Nintendo console
+  - PlayStation console
+  - Xbox console
+  - Game Boy
+  - Nintendo DS
+  - Nintendo 3DS
+  - PlayStation Portable
+  - PlayStation Vita
+  - Steam Deck
+exclude_terms:
+  - controller
+  - gamepad
+  - joystick
+  - replacement shell
+  - case only
+  - carrying case
+  - charger
+  - charging dock
+  - power supply
+  - cable
+  - adapter
+  - manual only
+  - box only
+  - parts only
+  - broken
+  - for parts
+  - console stand
+  - screen protector
+  - skin
+  - thumb grips
