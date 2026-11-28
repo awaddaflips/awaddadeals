@@ -28,6 +28,8 @@ class GamePriceFeedClient:
         "Game Boy": "gb", "Game Boy Color": "gbc",
         "Game Boy Advance": "gba", "Nintendo DS": "nds", "DS": "nds",
         "Nintendo 3DS": "3ds", "3DS": "3ds",
+        "Wii": "wii", "Wii U": "wiiu", "Nintendo Switch": "switch",
+        "Switch": "switch",
         "Mega Drive": "md", "Sega Genesis": "md",
         "Master System": "sms", "Game Gear": "gg",
         "Sega Saturn": "saturn", "Dreamcast": "dc",
@@ -245,6 +247,8 @@ class GamePriceFeedClient:
     def quote_for_listing(self, title, minimum_sales=5):
         """Return a conservative GamePriceFeed quote, or None if not safely matchable."""
         family = self._family_from_title(title)
+        if family == "unsupported":
+            return None
         region = self._region(title)
         condition = self._condition(title)
         if not family or not region or not condition:
