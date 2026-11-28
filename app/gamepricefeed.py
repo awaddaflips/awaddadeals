@@ -167,8 +167,10 @@ class GamePriceFeedClient:
             family = cls.PLATFORM_FAMILIES.get(console)
             if not family:
                 family = cls._family_from_title(console)
+        if isinstance(family, str) and family.lower() not in set(cls.PLATFORM_FAMILIES.values()):
+            family = cls.PLATFORM_FAMILIES.get(family) or cls._family_from_title(family)
         slug = candidate.get("slug")
-        page = candidate.get("url") or candidate.get("page") or candidate.get("page_url")
+        page = candidate.get("url") or candidate.get("page") or candidate.get("page_url") or candidate.get("address")
         if isinstance(page, str):
             path = urlparse(page).path.strip("/").split("/")
             if len(path) >= 3 and path[0] == "game":
