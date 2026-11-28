@@ -1,10 +1,14 @@
 import base64
 import time
+from urllib.parse import quote
+
 import requests
+
 
 class EbayClient:
     TOKEN_URL = 'https://api.ebay.com/identity/v1/oauth2/token'
     SEARCH_URL = 'https://api.ebay.com/buy/browse/v1/item_summary/search'
+    ITEM_URL = 'https://api.ebay.com/buy/browse/v1/item'
 
     def __init__(self, client_id, client_secret, marketplace_id, postal_code=None):
         self.client_id = client_id
@@ -13,6 +17,15 @@ class EbayClient:
         self.postal_code = postal_code
         self.token = None
         self.expires_at = 0
+
+    def _headers(self):
+        headers = {
+            'Authorization': 'Bearer ' + self.access_token(),
+            'X-EBAY-C-MARKETPLACE-ID': self.marketplace_id
+        }
+        if self.postal_code:
+            headers['X-EBAY-C-ENDUSERCTX'] = 'contextualLocation=country=US,zip=' + self.postal_code
+        return headers
 
     def access_token(self):
         if self.token and time.time() < self.expires_at - 60:
@@ -29,14 +42,14 @@ class EbayClient:
         return self.token
 
     def search(self, query, limit=50):
-        headers = {
-            'Authorization': 'Bearer ' + self.access_token(),
-            'X-EBAY-C-MARKETPLACE-ID': self.marketplace_id
-        }
-        if self.postal_code:
-            headers['X-EBAY-C-ENDUSERCTX'] = 'contextualLocation=country=US,zip=' + self.postal_code
         response = requests.get(self.SEARCH_URL, params={
-            'q': query, 'limit': min(limit, 200), 'sort': 'newlyListed', 'fieldgroups': 'EXTENDED'
-        }, headers=headers, timeout=25)
+            'q': query, 'limit': min(limit, 200), 'sort': 'newlyListed'
+        }, headers=self._headers(), timeout=25)
         response.raise_for_status()
         return response.json().get('itemSummaries', [])
+
+    def item_details(self, item_id):
+        url = self.ITEM_URL + '/' + quote(item_id, safe='')
+        response = requests.get(url, headers=self._headers(), timeout=20)
+        response.raise_for_status()
+        return response.json()
