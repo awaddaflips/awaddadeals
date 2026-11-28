@@ -1,0 +1,54 @@
+name: eBay Deal Finder
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ebay-deal-finder
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore seen-listing history
+        uses: actions/cache/restore@v4
+        with:
+          path: data/seen_items.json
+          key: ${{ runner.os }}-seen-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-seen-
+
+      - name: Scan eBay and send Telegram alerts
+        env:
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+          EBAY_MARKETPLACE_ID: EBAY_US
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python -m app --once
+
+      - name: Save seen-listing history
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/seen_items.json
+          key: ${{ runner.os }}-seen-${{ github.run_id }}
