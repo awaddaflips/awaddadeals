@@ -30,8 +30,11 @@ PLATFORM_PATTERNS = [
     ("Xbox", r"\bxbox\b"),
 ]
 
+# Only positively identified North American releases are eligible.
+# ESRB is included as a practical North American release marker; unknown
+# region titles are deliberately excluded to avoid international variants.
 REGION_PATTERNS = [
-    ("NTSC-U", r"\bntsc\s*[- ]?u\b|\busa\s+version\b|\bnorth\s+american\b"),
+    ("North American", r"\bntsc\s*[- ]?u\b|\busa\s+version\b|\bnorth\s+american\b|\bnorth\s+america\b|\b(us|usa)\s+release\b|\bna\s+version\b|\besrb\b"),
     ("NTSC-J", r"\bntsc\s*[- ]?j\b|\bjapanese\s+version\b|\bjapan\b|\bjapanese\b"),
     ("PAL", r"\bpal\b|\beuropean\s+version\b|\beurope\b|\buk\s+version\b"),
     ("UAE", r"\buae\b|\bunited\s+arab\s+emirates\b"),
@@ -112,6 +115,11 @@ def estimate_value(item, candidates, minimum=3):
     target_condition = _condition(title)
     target_game = _game_tokens(title)
 
+    # Require positive North American identification. This excludes known
+    # international regions and listings whose region is not stated.
+    if target_region != "North American":
+        return None, 0
+
     # Without a detectable platform/game identity, comparisons are too risky.
     if not target_platform or not target_game:
         return None, 0
@@ -127,7 +135,7 @@ def estimate_value(item, candidates, minimum=3):
         candidate_title = candidate.get("title", "")
         if _platform(candidate_title) != target_platform:
             continue
-        if _region(candidate_title) != target_region:
+        if _region(candidate_title) != "North American":
             continue
         if _condition(candidate_title) != target_condition:
             continue
