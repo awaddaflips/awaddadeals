@@ -119,7 +119,11 @@ class GamePriceFeedClient:
             return "pal"
         if re.search(r"\b(ntsc\s*[- ]?u|usa version|us version|north american|esrb)\b", t):
             return "ntsc"
-        return None
+        # eBay US is the marketplace; explicitly marked imports are not
+        # blended into NTSC-U, while unmarked listings default to US.
+        if re.search(r"\b(uae|united arab emirates|korea|korean|china|chinese|asia|import|region free pal)\b", t):
+            return None
+        return "ntsc"
 
     @classmethod
     def _condition(cls, title):
@@ -130,7 +134,8 @@ class GamePriceFeedClient:
             return "cib"
         if re.search(r"\b(loose|cartridge only|cart only|disc only|game only)\b", t):
             return "loose"
-        return None
+        # A bare game listing is valued as loose, never as boxed or sealed.
+        return "loose"
 
     @staticmethod
     def _candidate_list(payload):
