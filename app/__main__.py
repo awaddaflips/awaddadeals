@@ -6,6 +6,7 @@ from app.config import ROOT, load_settings
 from app.ebay import EbayClient
 from app.telegram import TelegramAlerter
 from app.valuation import estimate_value
+from app.gamepricefeed import GamePriceFeedClient
 
 LOG = logging.getLogger('awaddadeals')
 SEEN_FILE = ROOT / 'data' / 'seen_items.json'
@@ -49,10 +50,11 @@ def get_shipping_cost(item, currency):
     return None
 
 
-def scan(settings, ebay, telegram, seen):
+def scan(settings, ebay, telegram, seen, gamepricefeed):
     sent = 0
     threshold = float(settings.get('deal_threshold', 0.60))
     minimum = int(settings.get('minimum_comparables', 3))
+    pricefeed_minimum = int(settings.get('gamepricefeed_min_sales', 5))
     tax_rate = float(settings.get('estimated_sales_tax_rate', 0.0975))
     excluded = [term.lower() for term in settings.get('exclude_terms', [])]
     for query in settings.get('search_terms', []):
@@ -77,7 +79,22 @@ def scan(settings, ebay, telegram, seen):
                 continue
 
             currency = item.get('price', {}).get('currency', 'USD')
-            value, count = estimate_value(item, results, minimum)
+            quote = None
+            try:
+                quote = gamepricefeed.quote_for_listing(title, pricefeed_minimum)
+            except Exception:
+                LOG.exception('GamePriceFeed lookup failed for %s; trying existing eBay comparables', title)
+
+            if quote:
+                value = quote['value']
+                count = quote['count']
+                value_source = quote['source']
+            else:
+                # Keep existing valuation for hardware and listings GamePriceFeed
+                # cannot safely identify. The alert labels this as active asking prices.
+                value, count = estimate_value(item, results, minimum)
+                value_source = 'eBay active asking-price comparables'
+
             if value is None or value <= 0:
                 continue
 
@@ -111,9 +128,12 @@ def scan(settings, ebay, telegram, seen):
                     + 'Estimated value: ' + currency + ' ' + format(value, '.2f') + '\n'
                     + 'Total cost vs. value: ' + format(ratio, '.1%') + '\n'
                     + 'Value minus purchase cost: ' + currency + ' ' + format(gross_spread, '.2f') + '\n'
-                    + 'Comparable listings: ' + str(count) + '\n\n'
+                    + 'Market value source: ' + value_source + '\n'
+                    + ('Sales behind estimate: ' + str(count) + ' (' + quote['confidence'] + ' confidence)\n' if quote else 'Comparable listings: ' + str(count) + '\n')
                     + item.get('itemWebUrl', '') + '\n\n'
-                    + 'Tax and shipping are estimates. Value uses active asking prices, not confirmed sold prices; spread excludes resale fees and other costs.'
+                    + (quote['credit_text'] + ': ' + quote['link'] + '\n'
+                       + 'Terms: ' + quote['terms'] + '\n\n' if quote else '')
+                    + 'Tax and shipping are estimates. Sold-price estimates are guides, not appraisals; active eBay comparables are asking prices. Spread excludes resale fees and other costs.'
                 )
                 try:
                     telegram.send(message)
@@ -141,9 +161,14 @@ def main():
     )
     telegram = TelegramAlerter(settings['telegram_bot_token'], settings['telegram_chat_id'])
     seen = load_seen()
+    gamepricefeed = GamePriceFeedClient()
     while True:
         LOG.info('Starting scan across %d search terms', len(settings['search_terms']))
-        alerts = scan(settings, ebay, telegram, seen)
+        alerts = scan(settings, ebay, telegram, seen, gamepricefeed)
+        try:
+            gamepricefeed.save_cache()
+        except Exception:
+            LOG.exception('Could not save GamePriceFeed cache')
         LOG.info('Scan complete: %d alert(s)', alerts)
         if args.once:
             return
