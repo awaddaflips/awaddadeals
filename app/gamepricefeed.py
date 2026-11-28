@@ -157,6 +157,11 @@ class GamePriceFeedClient:
             return None
         game_id = candidate.get("game_id") or candidate.get("id") or ""
         family = candidate.get("family") or candidate.get("platform_id") or candidate.get("console_id")
+        console = candidate.get("console") or candidate.get("platform")
+        if not family and isinstance(console, str):
+            family = cls.PLATFORM_FAMILIES.get(console)
+            if not family:
+                family = cls._family_from_title(console)
         slug = candidate.get("slug")
         page = candidate.get("url") or candidate.get("page") or candidate.get("page_url")
         if isinstance(page, str):
@@ -171,7 +176,7 @@ class GamePriceFeedClient:
         name = candidate.get("game") or candidate.get("name") or candidate.get("title")
         if not family or not slug or not name:
             return None
-        return {"family": str(family), "slug": str(slug), "name": str(name)}
+        return {"family": str(family).lower(), "slug": str(slug), "name": str(name)}
 
     def search_game(self, title, family):
         query_tokens = self._tokens(title)
