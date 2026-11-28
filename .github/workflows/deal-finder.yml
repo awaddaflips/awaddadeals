@@ -32,7 +32,9 @@ jobs:
       - name: Restore seen-listing history
         uses: actions/cache/restore@v4
         with:
-          path: data/seen_items.json
+          path: |
+            data/seen_items.json
+            data/gamepricefeed_cache.json
           key: ${{ runner.os }}-seen-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-seen-
