@@ -77,13 +77,23 @@ def scan(settings, ebay, telegram, seen):
                 continue
 
             currency = item.get('price', {}).get('currency', 'USD')
-            shipping = get_shipping_cost(item, currency)
-            if shipping is None:
-                LOG.info('Skipping %s because eBay did not provide a shipping quote', item_id)
-                continue
-
             value, count = estimate_value(item, results, minimum)
             if value is None or value <= 0:
+                continue
+
+            # If the item price alone is already over the threshold, shipping/tax
+            # cannot make it a qualifying deal. Avoid an unnecessary details call.
+            if price / value > threshold:
+                continue
+
+            try:
+                details = ebay.item_details(item_id)
+            except Exception:
+                LOG.exception('Could not retrieve shipping details for %s', item_id)
+                continue
+            shipping = get_shipping_cost(details, currency)
+            if shipping is None:
+                LOG.info('Skipping %s because eBay did not provide a shipping quote', item_id)
                 continue
 
             taxable_amount = price + shipping
