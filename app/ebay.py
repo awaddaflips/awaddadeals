@@ -36,7 +36,7 @@ class EbayClient:
         if self.postal_code:
             headers['X-EBAY-C-ENDUSERCTX'] = 'contextualLocation=country=US,zip=' + self.postal_code
         response = requests.get(self.SEARCH_URL, params={
-            'q': query, 'limit': min(limit, 200), 'sort': 'newlyListed'
+            'q': query, 'limit': min(limit, 200), 'sort': 'newlyListed', 'fieldgroups': 'EXTENDED'
         }, headers=headers, timeout=25)
         response.raise_for_status()
         return response.json().get('itemSummaries', [])
