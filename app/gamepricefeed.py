@@ -6,7 +6,6 @@ import json
 import logging
 import re
 import time
-from difflib import SequenceMatcher
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -19,6 +18,8 @@ class GamePriceFeedClient:
     BASE_URL = "https://gamepricefeed.com"
     CACHE_FILE = Path(__file__).resolve().parent.parent / "data" / "gamepricefeed_cache.json"
     CACHE_TTL = 24 * 60 * 60
+    SEARCH_CACHE_TTL = 30 * 24 * 60 * 60
+    MATCH_VERSION = "strict-v3"
 
     PLATFORM_FAMILIES = {
         "Nintendo Entertainment System": "nes", "NES": "nes",
@@ -70,12 +71,14 @@ class GamePriceFeedClient:
         (r"\bdreamcast\b", "dc"),
     ]
 
+    # Only generic listing/condition words belong here. Keep words such as
+    # "new", "edition", "original", "game", and sequel numbers because
+    # they can distinguish one actual game title from another.
     STOP_WORDS = {
-        "nintendo", "sony", "microsoft", "sega", "game", "video", "the",
-        "for", "with", "from", "new", "used", "authentic", "original",
-        "tested", "working", "complete", "edition", "version", "ntsc", "usa",
-        "us", "pal", "japan", "japanese", "loose", "boxed", "box", "cib",
-        "sealed", "disc", "cartridge", "cart", "only", "w", "and",
+        "sony", "microsoft", "nintendo", "sega", "tested", "working",
+        "complete", "ntsc", "usa", "us", "pal", "japan", "japanese",
+        "loose", "boxed", "box", "cib", "sealed", "disc", "cartridge",
+        "cart", "only", "w", "with", "the", "for", "from",
     }
 
     def __init__(self, timeout=15):
@@ -87,9 +90,14 @@ class GamePriceFeedClient:
 
     def _load_cache(self):
         try:
-            return json.loads(self.CACHE_FILE.read_text(encoding="utf-8"))
+            data = json.loads(self.CACHE_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                data.setdefault("search", {})
+                data.setdefault("price", {})
+                return data
         except (OSError, json.JSONDecodeError):
-            return {"search": {}, "price": {}}
+            pass
+        return {"search": {}, "price": {}}
 
     def save_cache(self):
         self.CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -97,29 +105,60 @@ class GamePriceFeedClient:
 
     @staticmethod
     def _key(text):
-        return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+        return re.sub(r"[^a-z0-9]+", " ", str(text).lower()).strip()
 
     @classmethod
     def _family_from_title(cls, title):
         for pattern, family in cls.PLATFORM_PATTERNS:
-            if re.search(pattern, title, flags=re.IGNORECASE):
+            if re.search(pattern, str(title), flags=re.IGNORECASE):
                 return family
         return None
 
     @classmethod
     def _tokens(cls, title):
-        text = title.lower()
+        """Extract meaningful game-title tokens from a noisy listing title."""
+        text = str(title).lower()
+
+        # Remove console names/codes and listing metadata before comparing.
         for pattern, _ in cls.PLATFORM_PATTERNS:
             text = re.sub(pattern, " ", text, flags=re.IGNORECASE)
         text = re.sub(r"\b(?:19|20)\d{2}\b", " ", text)
-        text = re.sub(r"\b(?:ntsc\s*[- ]?u|ntsc\s*[- ]?j|usa|u\.s\.|pal|japan|japanese|esrb|european)\b", " ", text)
-        text = re.sub(r"\b(?:factory\s+sealed|sealed|complete\s+in\s+(?:box|case)|cib|boxed|loose|cartridge\s+only|cart\s+only|disc\s+only|game\s+only)\b", " ", text)
+        text = re.sub(
+            r"\b(?:ntsc\s*[- ]?u|ntsc\s*[- ]?j|usa|u\.s\.|pal|japan|japanese|esrb|european)\b",
+            " ", text,
+        )
+        text = re.sub(
+            r"\b(?:factory\s+sealed|sealed|complete\s+in\s+(?:box|case)|cib|boxed|loose|"
+            r"cartridge\s+only|cart\s+only|disc\s+only|game\s+only)\b",
+            " ", text,
+        )
+
+        # Strip common accessory/condition descriptions when they are
+        # presented as listing extras (e.g. "w/ Manual & Tested").
+        text = re.sub(
+            r"\b(?:w|with|includes?|including|comes\s+with)\s*/?\s*"
+            r"(?:the\s+)?(?:manual|instructions|instruction\s+booklet|booklet)\b",
+            " ", text,
+        )
+        text = re.sub(
+            r"\b(?:manual|instructions|instruction\s+booklet|booklet)\s+(?:included|in\s+box)\b",
+            " ", text,
+        )
+        text = re.sub(r"\b(?:brand\s+new|new\s+condition|very\s+good|good\s+condition)\b", " ", text)
+
         words = re.findall(r"[a-z0-9]+", text)
-        return {w for w in words if len(w) > 1 and w not in cls.STOP_WORDS}
+        return {word for word in words if len(word) > 1 and word not in cls.STOP_WORDS}
+
+    @classmethod
+    def _same_game_title(cls, first, second):
+        """Require the same meaningful title tokens; no fuzzy title matches."""
+        first_tokens = cls._tokens(first)
+        second_tokens = cls._tokens(second)
+        return bool(first_tokens) and first_tokens == second_tokens
 
     @classmethod
     def _region(cls, title):
-        t = title.lower()
+        t = str(title).lower()
         if re.search(r"\b(ntsc\s*[- ]?j|japan|japanese)\b", t):
             return "ntscj"
         if re.search(r"\b(pal|europe|european|uk version|australian)\b", t):
@@ -134,14 +173,13 @@ class GamePriceFeedClient:
 
     @classmethod
     def _condition(cls, title):
-        t = title.lower()
+        t = str(title).lower()
         if re.search(r"\b(factory\s+sealed|sealed|brand\s+new)\b", t):
             return "sealed"
         if re.search(r"\b(cib|complete in (box|case)|boxed|complete)\b", t):
             return "cib"
         if re.search(r"\b(loose|cartridge only|cart only|disc only|game only)\b", t):
             return "loose"
-        # A bare game listing is valued as loose, never as boxed or sealed.
         return "loose"
 
     @staticmethod
@@ -158,7 +196,6 @@ class GamePriceFeedClient:
                 nested = GamePriceFeedClient._candidate_list(value)
                 if nested:
                     return nested
-        # Some search responses return one result object directly.
         if payload.get("slug") or payload.get("game_id"):
             return [payload]
         return []
@@ -196,11 +233,20 @@ class GamePriceFeedClient:
         query_tokens = self._tokens(title)
         if not query_tokens or not family:
             return None
+
         query = " ".join(sorted(query_tokens))
-        cache_key = family + ":" + self._key(query)
+        cache_key = f"{self.MATCH_VERSION}:{family}:{self._key(query)}"
         cached = self.cache.get("search", {}).get(cache_key)
-        if cached and time.time() - cached.get("saved_at", 0) < 30 * 24 * 60 * 60:
-            return cached.get("game")
+        if cached and time.time() - cached.get("saved_at", 0) < self.SEARCH_CACHE_TTL:
+            cached_game = cached.get("game")
+            if (
+                cached_game
+                and cached_game.get("family") == family
+                and self._same_game_title(title, cached_game.get("name", ""))
+            ):
+                return cached_game
+            if cached_game is None:
+                return None
 
         response = self.session.get(
             self.BASE_URL + "/api/search",
@@ -209,26 +255,22 @@ class GamePriceFeedClient:
         )
         response.raise_for_status()
         candidates = self._candidate_list(response.json())
-        ranked = []
+        matches = {}
+
         for raw in candidates:
             candidate = self._candidate_identity(raw)
             if not candidate or candidate["family"] != family:
                 continue
-            candidate_tokens = self._tokens(candidate["name"])
-            if not candidate_tokens:
+            if not self._same_game_title(title, candidate["name"]):
                 continue
-            overlap = len(query_tokens & candidate_tokens)
-            token_score = overlap / max(len(query_tokens), len(candidate_tokens))
-            text_score = SequenceMatcher(
-                None, self._key(" ".join(sorted(query_tokens))),
-                self._key(" ".join(sorted(candidate_tokens)))
-            ).ratio()
-            score = max(token_score, text_score)
-            ranked.append((score, candidate))
-        ranked.sort(key=lambda pair: pair[0], reverse=True)
-        game = ranked[0][1] if ranked and ranked[0][0] >= 0.72 else None
+            matches[candidate["slug"]] = candidate
+
+        # If multiple distinct API records normalize to the same title,
+        # don't guess which record should supply the price.
+        game = next(iter(matches.values())) if len(matches) == 1 else None
         self.cache.setdefault("search", {})[cache_key] = {
-            "saved_at": time.time(), "game": game
+            "saved_at": time.time(),
+            "game": game,
         }
         return game
 
@@ -237,6 +279,7 @@ class GamePriceFeedClient:
         cached = self.cache.get("price", {}).get(cache_key)
         if cached and time.time() - cached.get("saved_at", 0) < self.CACHE_TTL:
             return cached.get("payload")
+
         response = self.session.get(
             self.BASE_URL + "/api/price",
             params={"family": family, "slug": slug},
@@ -244,8 +287,11 @@ class GamePriceFeedClient:
         )
         response.raise_for_status()
         payload = response.json()
+        if not isinstance(payload, dict):
+            return {}
         self.cache.setdefault("price", {})[cache_key] = {
-            "saved_at": time.time(), "payload": payload
+            "saved_at": time.time(),
+            "payload": payload,
         }
         return payload
 
@@ -261,10 +307,34 @@ class GamePriceFeedClient:
 
         game = self.search_game(title, family)
         if not game:
+            LOG.info("No exact GamePriceFeed title match for listing: %r", title)
             return None
+
         payload = self.get_price(game["family"], game["slug"])
-        if payload.get("release_status") == "cancelled":
+        if not payload or payload.get("release_status") == "cancelled":
             return None
+
+        # Independently verify the title returned by the price endpoint.
+        api_game_name = payload.get("game") or payload.get("name") or game["name"]
+        if not self._same_game_title(title, api_game_name):
+            LOG.warning(
+                "Rejected GamePriceFeed title mismatch: listing=%r, search=%r, pricing=%r",
+                title, game["name"], api_game_name,
+            )
+            return None
+
+        # If the price endpoint supplies a platform identifier, verify it too.
+        api_family = payload.get("family") or payload.get("platform_id")
+        if api_family:
+            normalized_family = str(api_family).lower()
+            if normalized_family not in set(self.PLATFORM_FAMILIES.values()):
+                normalized_family = self.PLATFORM_FAMILIES.get(api_family) or self._family_from_title(api_family)
+            if normalized_family and normalized_family != family:
+                LOG.warning(
+                    "Rejected GamePriceFeed platform mismatch: listing_family=%s, price_family=%s",
+                    family, api_family,
+                )
+                return None
 
         price_data = (
             payload.get("prices_by_region", {})
@@ -276,6 +346,7 @@ class GamePriceFeedClient:
             sales = int(price_data["n"])
         except (KeyError, TypeError, ValueError):
             return None
+
         confidence = str(price_data.get("confidence", "")).lower()
         if median <= 0 or sales < minimum_sales or confidence not in ("good", "high"):
             return None
@@ -289,7 +360,7 @@ class GamePriceFeedClient:
             "count": sales,
             "confidence": confidence,
             "source": "GamePriceFeed sold-price estimate",
-            "game": payload.get("game") or game["name"],
+            "game": api_game_name,
             "family": game["family"],
             "slug": game["slug"],
             "region": region,
@@ -298,3 +369,4 @@ class GamePriceFeedClient:
             "credit_text": credit.get("text") or "Price from gamepricefeed",
             "terms": credit.get("terms") or self.BASE_URL + "/use-our-prices",
         }
+
